@@ -1842,10 +1842,11 @@ def allocation_table():
         sigma_cell = "---" if sigma is None else f"${sigma:g}$"
         if components is not None and any(k > 1 for k in components):
             weight_sigma = ContinuousTransportConfig().weight_randomizer_sigma
-            sigma_cell = ", ".join(
+            sigma_entries = [
                 f"--- ($K={k}$)" if k == 1 else f"${weight_sigma:g}$ ($K={k}$)"
                 for k in components
-            )
+            ]
+            sigma_cell = "\\shortstack[l]{" + "\\\\".join(sigma_entries) + "}"
         lines.append(" & ".join([
             DISPLAY[env],
             str(allocation["horizon"]),
@@ -1867,7 +1868,47 @@ def allocation_table():
         "$\\lambda\\in\\lambda_\\star\\{1/8,1/4,1/2,1,2\\}$, with $\\lambda_\\star=B^{-1/4}$; $\\sigma$ is the "
         "simplex randomizer scale, whenever applicable, and $K$ is the number of mixture components."
     )
-    return table_environment("\n".join(lines), caption, "tab:allocations", "lrrrrrrrrrrr", size="\\small")
+    return table_environment("\n".join(lines), caption, "tab:allocations", "lrrrrrrrrrrr", size="\\small",
+                             tabcolsep="5pt")
+
+
+def baseline_allocation_table():
+    """Actual baseline block sizes from the matched-budget run plan."""
+    lines = [
+        "Benchmark & Method & $T$ & $M$ & Auxiliary & Main & Budget \\\\",
+        "\\midrule",
+    ]
+    for env in BENCHMARKS:
+        for job in run_plan.experiment_plan(env):
+            algorithm = job["algorithm"]
+            if algorithm not in {"mfreinforce", "gaussian"}:
+                continue
+            # Transport-Proba repeats the same allocation over its lambda grid.
+            if algorithm == "gaussian" and job["perturbation"] != run_plan.bound_lambda_grid(env)[0]:
+                continue
+            parameters = run_plan.fair_run_parameters(job)
+            horizon = job["horizon"]
+            population = parameters["n_flow_particles"]
+            main = parameters["n_particles"]
+            auxiliary = parameters["n_logit_gradient" if algorithm == "mfreinforce" else "n_law_gradient"]
+            auxiliary_cost = auxiliary * horizon * (horizon + 1) if algorithm == "mfreinforce" else auxiliary * horizon
+            budget = horizon * (population + main) + auxiliary_cost
+            number = lambda value: f"{value:,}".replace(",", "\\,")
+            lines.append(" & ".join([
+                DISPLAY[env], "MF-REINFORCE" if algorithm == "mfreinforce" else "Transport-Proba",
+                str(horizon), number(population), number(auxiliary), number(main), number(budget),
+            ]) + " \\\\")
+    caption = (
+        "Baseline allocations and simulated transitions per update. For MF-REINFORCE, Auxiliary is "
+        "$n_{\\mathrm{MF}}$: for every target time $t=1,\\ldots,T$, two fresh batches of "
+        "$n_{\\mathrm{MF}}$ trajectories of length $t$ are simulated, and Main is $B_{\\mathrm{MF}}$. "
+        "Its budget is $T(M+B_{\\mathrm{MF}})+n_{\\mathrm{MF}}T(T+1)$. For Transport-Proba, "
+        "Auxiliary is one batch of $n$ trajectories of length $T$ and Main is $B$, giving "
+        "$T(M+n+B)$ transitions. Both methods use $M$ population particles; the auxiliary "
+        "estimates are shared across the main trajectories. Allocations are fixed across seeds "
+        "and, for Transport-Proba, across the training grid of $\\lambda$."
+    )
+    return table_environment("\n".join(lines), caption, "tab:baseline-allocations", "llrrrrr", size="\\small")
 
 
 def write_table(body, path):
@@ -1907,6 +1948,7 @@ def main():
         write_table(eta_table, tables / "discrete_eta.tex")
     theory_verification(ROOT / args.theory_estimate, ROOT / args.theory_consistency, figures / "theory_verification.pdf")
     write_table(allocation_table(), tables / "allocations.tex")
+    write_table(baseline_allocation_table(), tables / "baseline_allocations.tex")
     write_table(objective_summary(results_root), tables / "objective_summary.tex")
     write_table(budget_runtime(results_root), tables / "budget_runtime.tex")
     bounds_radius(ROOT / args.bounds, figures / "bounds_radius.pdf")
