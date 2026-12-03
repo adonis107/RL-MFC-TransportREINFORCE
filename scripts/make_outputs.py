@@ -59,6 +59,7 @@ from mfc.environments import (
 from mfc.visualization import learned_flow, load_runs, objective_table, runtime_table
 from mfc.visualization.constants import ENVIRONMENTS as ENVIRONMENT_CLASSES
 from mfc.visualization.io import dataclass_from_dict
+from mfc.algorithms.transport import ContinuousTransportConfig
 
 
 BENCHMARKS = ["traffic", "twostate", "cybersecurity", "distribution", "advertising", "lq", "portfolio", "bimodal"]
@@ -1838,6 +1839,13 @@ def allocation_table():
         budget = allocation["horizon"] * (allocation["M"] + n + allocation["B"])
         sigma = allocation.get("simplex_sigma")
         components = run_plan.CONTINUOUS_COMPONENTS.get(env)
+        sigma_cell = "---" if sigma is None else f"${sigma:g}$"
+        if components is not None and any(k > 1 for k in components):
+            weight_sigma = ContinuousTransportConfig().weight_randomizer_sigma
+            sigma_cell = ", ".join(
+                f"--- ($K={k}$)" if k == 1 else f"${weight_sigma:g}$ ($K={k}$)"
+                for k in components
+            )
         lines.append(" & ".join([
             DISPLAY[env],
             str(allocation["horizon"]),
@@ -1849,7 +1857,7 @@ def allocation_table():
             f"$10^{{{int(round(np.log10(allocation['lr'])))}}}$",
             f"${run_plan.asymptotic_main_lambda(env):.3g}$",
             f"${run_plan.auxiliary_eta(env):g}$",
-            "---" if sigma is None else f"${sigma:g}$",
+            sigma_cell,
             "---" if components is None else ",".join(str(k) for k in components),
         ]) + " \\\\")
     caption = (
@@ -1857,7 +1865,7 @@ def allocation_table():
         "and main sample sizes, and the budget is the resulting number of simulated transitions per "
         "update, $T(M+n+B)$, which every method of a benchmark receives. Transport is trained at "
         "$\\lambda\\in\\lambda_\\star\\{1/8,1/4,1/2,1,2\\}$, with $\\lambda_\\star=B^{-1/4}$; $\\sigma$ is the "
-        "finite-state simplex randomizer scale and $K$ the number of mixture components."
+        "simplex randomizer scale, whenever applicable, and $K$ is the number of mixture components."
     )
     return table_environment("\n".join(lines), caption, "tab:allocations", "lrrrrrrrrrrr", size="\\small")
 
